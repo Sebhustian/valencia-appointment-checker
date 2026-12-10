@@ -34,6 +34,32 @@ async function hasCaptcha(page, text) {
   return (await page.locator('iframe[src*="captcha" i], iframe[title*="captcha" i]').count()) > 0;
 }
 
+async function openPortal(page) {
+  const attempts = 2;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    currentStage = 'opening ICP+ portal';
+    try {
+      const response = await page.goto(START_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      if (response && response.status() >= 400) {
+        throw new StopRun('PORTAL_HTTP_ERROR', `ICP+ returned HTTP ${response.status()}.`);
+      }
+      const text = await bodyText(page);
+      if (/requested url was rejected|request rejected/i.test(text)) {
+        throw new StopRun('PORTAL_REJECTED', 'ICP+ rejected the request.');
+      }
+      if (await hasCaptcha(page, text)) {
+        throw new StopRun('CAPTCHA', 'CAPTCHA detected; stopping for manual completion.');
+      }
+      return text;
+    } catch (error) {
+      if (error instanceof StopRun || error?.name !== 'TimeoutError' || attempt === attempts) throw error;
+      safeLog('ICP+ page load timed out after 60 seconds; retrying once.');
+      await page.waitForTimeout(2000).catch(() => {});
+    }
+  }
+  throw new Error('ICP+ could not be opened.');
+}
+
 async function clickId(page, id) {
   const control = page.locator(`#${id}`);
   await control.waitFor({ state: 'visible', timeout: 10000 });
@@ -196,13 +222,8 @@ async function main() {
   try {
     const page = await browser.newPage({ locale: 'es-ES' });
     page.setDefaultTimeout(15000);
-    page.setDefaultNavigationTimeout(25000);
-    currentStage = 'opening ICP+ portal';
-    const response = await page.goto(START_URL, { waitUntil: 'domcontentloaded' });
-    if (response && response.status() >= 400) throw new StopRun('PORTAL_HTTP_ERROR', `ICP+ returned HTTP ${response.status()}.`);
-    let text = await bodyText(page);
-    if (/requested url was rejected|request rejected/i.test(text)) throw new StopRun('PORTAL_REJECTED', 'ICP+ rejected the request.');
-    if (await hasCaptcha(page, text)) throw new StopRun('CAPTCHA', 'CAPTCHA detected; stopping for manual completion.');
+    page.setDefaultNavigationTimeout(60000);
+    let text = await openPortal(page);
 
     currentStage = 'selecting Valencia';
     await page.locator('#form').selectOption({ label: 'Valencia' });
