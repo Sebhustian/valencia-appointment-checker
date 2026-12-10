@@ -1,10 +1,10 @@
 import { chromium } from 'playwright';
-import nodemailer from 'nodemailer';
 
 const START_URL = 'https://icp.administracionelectronica.gob.es/icpplus/index.html';
 const PROCEDURE = 'POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013';
 const REQUIRED = ['ICP_NIE', 'ICP_FULL_NAME', 'ICP_NATIONALITY', 'ICP_PHONE', 'ICP_EMAIL'];
 const SECRET_VALUES = REQUIRED.map((key) => process.env[key]).filter(Boolean);
+let currentStage = 'startup';
 
 class StopRun extends Error {
   constructor(code, message) {
@@ -137,29 +137,6 @@ async function clickNext(page) {
   return false;
 }
 
-async function sendConfirmation(summary) {
-  const appPassword = process.env.GMAIL_APP_PASSWORD;
-  const destination = process.env.ICP_EMAIL;
-  if (!appPassword || !destination) {
-    safeLog('Appointment booked, but confirmation email could not be sent: Gmail SMTP secret is not configured.');
-    return false;
-  }
-  const transporter = nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user: destination, pass: appPassword },
-  });
-  await transporter.sendMail({
-    from: destination,
-    to: destination,
-    subject: 'Valencia TIE appointment booked',
-    text: `Your Valencia initial TIE fingerprint appointment was booked.\n\n${summary}\n\nNo NIE, phone number, or email credentials are included in this message.`,
-  });
-  safeLog('Appointment confirmation email sent.');
-  return true;
-}
-
 async function disableFutureRuns() {
   const token = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
@@ -184,13 +161,7 @@ async function handleAvailableAppointments(page) {
     if (await hasCaptcha(page, text)) throw new StopRun('CAPTCHA', 'CAPTCHA detected; stopping for manual completion.');
 
     if (/cita (?:confirmada|reservada)|reserva (?:confirmada|realizada)|justificante de la cita/.test(normalized)) {
-      const safeSummary = text.split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line && !SECRET_VALUES.some((secret) => secret && line.includes(secret)))
-        .filter((line) => looksLikeDateOrTime(line) || /oficina|comisaria|fecha|hora|localizador|codigo de cita/i.test(line))
-        .slice(0, 12)
-        .join('\n') || 'The portal confirmed the appointment reservation.';
-      await sendConfirmation(safeSummary);
+      safeLog('Appointment booking confirmed.');
       await disableFutureRuns();
       return;
     }
@@ -216,33 +187,49 @@ async function handleAvailableAppointments(page) {
 }
 
 async function main() {
+  currentStage = 'checking required secrets';
   for (const key of REQUIRED) {
     if (!process.env[key]) throw new StopRun('MISSING_SECRET', `Required Actions secret is missing: ${key}`);
   }
+  currentStage = 'starting browser';
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ locale: 'es-ES' });
     page.setDefaultTimeout(10000);
-    await page.goto(START_URL, { waitUntil: 'domcontentloaded' });
+    currentStage = 'opening ICP+ portal';
+    const response = await page.goto(START_URL, { waitUntil: 'domcontentloaded' });
+    if (response && response.status() >= 400) throw new StopRun('PORTAL_HTTP_ERROR', `ICP+ returned HTTP ${response.status()}.`);
+    let text = await bodyText(page);
+    if (/requested url was rejected|request rejected/i.test(text)) throw new StopRun('PORTAL_REJECTED', 'ICP+ rejected the request.');
+    if (await hasCaptcha(page, text)) throw new StopRun('CAPTCHA', 'CAPTCHA detected; stopping for manual completion.');
+
+    currentStage = 'selecting Valencia';
     await page.locator('#form').selectOption({ label: 'Valencia' });
     await clickId(page, 'btnAceptar');
+    currentStage = 'selecting any police office and fingerprint procedure';
     await page.locator('#sede').selectOption({ label: 'Cualquier oficina' });
     await page.locator('[id="tramiteGrupo[0]"]').selectOption({ label: PROCEDURE });
     await clickId(page, 'btnAceptar');
+    currentStage = 'opening no-Cl@ve path';
     await page.locator('#btnEntrar').waitFor({ state: 'visible', timeout: 10000 });
     await clickId(page, 'btnEntrar');
+    currentStage = 'entering and submitting identity';
     await page.locator('#txtIdCitado').fill(process.env.ICP_NIE);
     await page.locator('#txtDesCitado').fill(process.env.ICP_FULL_NAME);
     await page.locator('#txtPaisNac').selectOption({ label: process.env.ICP_NATIONALITY });
     await clickId(page, 'btnEnviar');
+    currentStage = 'requesting appointment availability';
     await clickId(page, 'btnEnviar');
 
-    const text = await bodyText(page);
+    currentStage = 'reading appointment availability';
+    text = await bodyText(page);
+    if (/requested url was rejected|request rejected/i.test(text)) throw new StopRun('PORTAL_REJECTED', 'ICP+ rejected the request.');
     if (await hasCaptcha(page, text)) throw new StopRun('CAPTCHA', 'CAPTCHA detected; stopping for manual completion.');
     if (/no hay citas disponibles para la reserva sin cl@ve/i.test(text)) {
       safeLog('No appointment is currently available through the no-Cl@ve route.');
       return;
     }
+    currentStage = 'handling available appointment flow';
     await handleAvailableAppointments(page);
   } finally {
     await browser.close();
@@ -251,10 +238,10 @@ async function main() {
 
 main().catch((error) => {
   if (error instanceof StopRun) {
-    safeLog(`${error.code}: ${error.message}`);
+    safeLog(`${error.code} at ${currentStage}: ${error.message}`);
     process.exitCode = error.code === 'MISSING_SECRET' ? 1 : 2;
     return;
   }
-  safeLog('Run stopped because the appointment site changed or did not respond as expected.');
+  safeLog(`Run stopped at stage: ${currentStage} (error type: ${error?.name ?? 'unknown'}).`);
   process.exitCode = 2;
 });
