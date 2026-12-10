@@ -24,7 +24,6 @@ read_secret 'Full name (ICP_FULL_NAME)' full_name
 read_secret 'Nationality as shown by portal, e.g. EEUU (ICP_NATIONALITY)' nationality
 read_secret 'Phone (ICP_PHONE)' phone
 read_secret 'Email (ICP_EMAIL)' email
-read_secret 'Gmail app password for confirmation email (optional; press Enter to skip)' gmail_password
 
 for pair in "ICP_NIE:$nie" "ICP_FULL_NAME:$full_name" "ICP_NATIONALITY:$nationality" "ICP_PHONE:$phone" "ICP_EMAIL:$email"; do
   key="${pair%%:*}"
@@ -74,10 +73,7 @@ set_secret ICP_FULL_NAME "$full_name"
 set_secret ICP_NATIONALITY "$nationality"
 set_secret ICP_PHONE "$phone"
 set_secret ICP_EMAIL "$email"
-if [[ -n "$gmail_password" ]]; then
-  set_secret GMAIL_APP_PASSWORD "$gmail_password"
-fi
 
-unset nie full_name nationality phone email gmail_password value
+unset nie full_name nationality phone email value
 printf '\nPublished generic workflow to https://github.com/%s\n' "$repo"
 printf 'Add or review repository secrets under Settings > Secrets and variables > Actions.\n'
