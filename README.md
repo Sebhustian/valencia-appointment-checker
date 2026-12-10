@@ -10,7 +10,7 @@ The workflow reads personal values only from GitHub Actions repository secrets a
 - `ICP_PHONE`
 - `ICP_EMAIL`
 
-The workflow does not send email. GitHub Actions run logs record whether a check found no slots or whether it stopped with an error. This workflow has no direct connection to a separate ChatGPT “Seadot” assistant. Results in this conversation are available when the local Codex task runs.
+The workflow does not send email or post to another ChatGPT account. GitHub Actions run logs show whether a check found no slots or stopped with an error. This conversation’s local Codex task can report results here while it runs.
 
 The schedule is at minutes 5, 20, 35, and 50 each hour (UTC), offset from the top of the hour. The repository source has no personal data. GitHub Actions can use repository secrets while a job runs; repository administrators can change workflow code and secrets.
 
