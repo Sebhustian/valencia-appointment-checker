@@ -1,0 +1,40 @@
+name: Valencia TIE appointment check
+
+on:
+  schedule:
+    # Every 15 minutes, offset from the top of the hour to reduce queue delays.
+    - cron: '5,20,35,50 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: valencia-tie-appointment
+  cancel-in-progress: false
+
+jobs:
+  check-and-book:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    env:
+      ICP_NIE: ${{ secrets.ICP_NIE }}
+      ICP_FULL_NAME: ${{ secrets.ICP_FULL_NAME }}
+      ICP_NATIONALITY: ${{ secrets.ICP_NATIONALITY }}
+      ICP_PHONE: ${{ secrets.ICP_PHONE }}
+      ICP_EMAIL: ${{ secrets.ICP_EMAIL }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_WORKFLOW_FILE: valencia-appointment.yml
+      GITHUB_RUN_ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install pinned dependencies
+        run: npm install --no-audit --no-fund --ignore-scripts
+      - name: Check and reserve the earliest matching slot
+        run: npm run check
