@@ -39,10 +39,11 @@ async function openPortal(page) {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     currentStage = 'opening ICP+ portal';
     try {
-      const response = await page.goto(START_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      const response = await page.goto(START_URL, { waitUntil: 'commit', timeout: 60000 });
       if (response && response.status() >= 400) {
         throw new StopRun('PORTAL_HTTP_ERROR', `ICP+ returned HTTP ${response.status()}.`);
       }
+      await page.locator('#form').waitFor({ state: 'visible', timeout: 30000 });
       const text = await bodyText(page);
       if (/requested url was rejected|request rejected/i.test(text)) {
         throw new StopRun('PORTAL_REJECTED', 'ICP+ rejected the request.');
