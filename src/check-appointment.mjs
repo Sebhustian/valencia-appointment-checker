@@ -195,7 +195,8 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ locale: 'es-ES' });
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(15000);
+    page.setDefaultNavigationTimeout(25000);
     currentStage = 'opening ICP+ portal';
     const response = await page.goto(START_URL, { waitUntil: 'domcontentloaded' });
     if (response && response.status() >= 400) throw new StopRun('PORTAL_HTTP_ERROR', `ICP+ returned HTTP ${response.status()}.`);
