@@ -27,7 +27,6 @@ jobs:
       ICP_NATIONALITY: ${{ secrets.ICP_NATIONALITY }}
       ICP_PHONE: ${{ secrets.ICP_PHONE }}
       ICP_EMAIL: ${{ secrets.ICP_EMAIL }}
-      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GITHUB_WORKFLOW_FILE: valencia-appointment.yml
